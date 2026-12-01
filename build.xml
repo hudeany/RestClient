@@ -11,7 +11,7 @@
 	<!-- Override for GitHub: https://api.github.com/repos/hudeany/RestClient/releases/latest -->
 	<property name="VersionsUrl" value="https://api.github.com/repos/hudeany/RestClient/releases/latest" />
 
-	<property name="csv.version" value="26.1.16" />
+	<property name="csv.version" value="26.2.0" />
 	<property name="mailapi.version" value="2.0.2" />
 	<property name="json.version" value="26.2.20" />
 	<property name="proxyautoconfig.version" value="26.1.7" />

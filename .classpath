@@ -5,7 +5,7 @@
 	<classpathentry kind="lib" path="lib/mailapi-2.0.2.jar"/>
 	<classpathentry kind="lib" path="lib/proxyautoconfig-26.1.7.jar"/>
 	<classpathentry kind="lib" path="lib/json-26.2.20.jar"/>
-	<classpathentry kind="lib" path="lib/csv-26.1.16.jar"/>
+	<classpathentry kind="lib" path="lib/csv-26.2.0.jar"/>
 	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER">
 		<attributes>
 			<attribute name="module" value="true"/>
