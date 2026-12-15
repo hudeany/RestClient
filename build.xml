@@ -153,7 +153,7 @@
 		</path>
 
 		<mkdir dir="${buildPath}/bin" />
-		<javac release="17" debug="true" nowarn="true" deprecation="false" destdir="${buildPath}/bin" fork="yes" srcdir="${sourcePath}" includeantruntime="false" encoding="UTF-8">
+		<javac release="21" debug="true" nowarn="true" deprecation="false" destdir="${buildPath}/bin" fork="yes" srcdir="${sourcePath}" includeantruntime="false" encoding="UTF-8">
 			<exclude name="test/**" />
 			<classpath refid="build.classpath" />
 			<compilerarg value="-Xlint:unchecked" />
@@ -241,7 +241,7 @@
 		</path>
 
 		<mkdir dir="${buildPath}/testbin" />
-		<javac release="17" srcdir="src/test/java" destdir="${buildPath}/testbin" includeantruntime="false" encoding="UTF-8" debug="true" failonerror="true">
+		<javac release="21" srcdir="src/test/java" destdir="${buildPath}/testbin" includeantruntime="false" encoding="UTF-8" debug="true" failonerror="true">
 			<classpath refid="test.classpath" />
 			<include name="**/*.java" />
 		</javac>
@@ -280,7 +280,7 @@
 		<delete dir="${buildPath}/javadoc" />
 		<mkdir dir="${buildPath}/javadoc" />
 
-		<javadoc destdir="${buildPath}/javadoc" encoding="UTF-8" charset="UTF-8" docencoding="UTF-8" source="17" failonerror="true">
+		<javadoc destdir="${buildPath}/javadoc" encoding="UTF-8" charset="UTF-8" docencoding="UTF-8" source="21" failonerror="true">
 			<classpath refid="build.classpath" />
 			<arg value="-quiet" />
 			<fileset dir="${sourcePath}" includes="**/*.java" excludes="test/**" />

@@ -26,7 +26,7 @@ RestClient combines a Swing GUI for exploring and testing REST services with a c
 
 ## Requirements
 
-- Java 17 or newer
+- Java 21 or newer
 
 ## Getting started
 

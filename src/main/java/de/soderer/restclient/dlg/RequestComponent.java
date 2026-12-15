@@ -55,6 +55,7 @@ import de.soderer.pac.utilities.ProxyConfiguration;
 import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
 import de.soderer.restclient.RestClient;
 import de.soderer.restclient.helper.IdpHelper;
+import de.soderer.restclient.ipversion.IpVersionMode;
 import de.soderer.restclient.worker.ExecuteHttpRequestWorker;
 import de.soderer.swing.DropDown.MatchMode;
 import de.soderer.swing.SwingColor;
@@ -141,6 +142,9 @@ public class RequestComponent extends JPanel {
 	/** Toggles the requested HTTP version between HTTP/1.1 and HTTP/2, showing the current one as its text */
 	private Button httpVersionButton;
 	private HttpVersion httpVersion = HttpVersion.HTTP_1_1;
+	/** Toggles the enforced IP version between Auto, IPv4 and IPv6, showing the current one as its text */
+	private Button ipVersionButton;
+	private IpVersionMode ipVersionMode = IpVersionMode.AUTO;
 	private JTextArea requestBodyText;
 
 	private String idpUrl = null;
@@ -155,6 +159,9 @@ public class RequestComponent extends JPanel {
 	private Button htmlFormAddButton;
 
 	private ViewportWidthPanel content;
+	private JScrollPane outerScrolled;
+	/** Row with fixed-size controls (redirects, proxy and version buttons), which determines the minimum width */
+	private JPanel redirectsRow;
 	private int contentRow = 0;
 
 	private TlsCheckConfiguration tlsCheckConfiguration;
@@ -304,6 +311,29 @@ public class RequestComponent extends JPanel {
 		this.httpVersion = httpVersion == null ? HttpVersion.HTTP_1_1 : httpVersion;
 		httpVersionButton.setText(this.httpVersion.getProtocolName());
 		updateHttpMethodItems();
+	}
+
+	/**
+	 * Returns the selected IP version to enforce for the connection.
+	 *
+	 * @return the IP version mode, {@link IpVersionMode#AUTO} by default
+	 */
+	public IpVersionMode getIpVersionMode() {
+		return ipVersionMode;
+	}
+
+	/**
+	 * Selects the IP version to enforce for the connection.
+	 *
+	 * @param ipVersionMode the IP version mode, null for {@link IpVersionMode#AUTO}
+	 */
+	public void setIpVersionMode(final IpVersionMode ipVersionMode) {
+		this.ipVersionMode = ipVersionMode == null ? IpVersionMode.AUTO : ipVersionMode;
+		ipVersionButton.setText(getIpVersionButtonText(this.ipVersionMode));
+	}
+
+	private static String getIpVersionButtonText(final IpVersionMode ipVersionMode) {
+		return ipVersionMode == IpVersionMode.AUTO ? LangResources.get("ipVersionAuto") : ipVersionMode.getDisplayName();
 	}
 
 	/**
@@ -747,10 +777,28 @@ public class RequestComponent extends JPanel {
 
 		createUI();
 
-		final JScrollPane outerScrolled = new JScrollPane(content, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+		outerScrolled = new JScrollPane(content, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 		outerScrolled.setBorder(BorderFactory.createEmptyBorder());
 		ModernUi.styleScrollBars(outerScrolled, ModernUi.CARD);
 		add(outerScrolled, BorderLayout.CENTER);
+	}
+
+	/**
+	 * Returns the width needed to show the widest row with fixed-size controls (redirect settings, "show proxy",
+	 * HTTP version and IP version buttons) completely. The width of the vertical scroll bar is always included,
+	 * so the row still fits, when the scroll bar appears later on.
+	 *
+	 * @return the minimum width of this component in pixels
+	 */
+	public int getRequiredMinimumWidth() {
+		final Insets ownInsets = getInsets();
+		final Insets scrollPaneInsets = outerScrolled.getInsets();
+		final Insets contentInsets = content.getInsets();
+		return redirectsRow.getPreferredSize().width
+				+ contentInsets.left + contentInsets.right
+				+ scrollPaneInsets.left + scrollPaneInsets.right
+				+ ownInsets.left + ownInsets.right
+				+ outerScrolled.getVerticalScrollBar().getPreferredSize().width;
 	}
 
 	/**
@@ -787,7 +835,7 @@ public class RequestComponent extends JPanel {
 
 		addContentRow(createLabeledFieldRow(ModernUi.createMutedLabel(LangResources.get("proxyURL")), proxyUrlCombo, new JLabel(" "), openApiButton), 0);
 
-		final JPanel redirectsRow = new JPanel(new GridBagLayout());
+		redirectsRow = new JPanel(new GridBagLayout());
 		final GridBagConstraints redirectsConstraints = new GridBagConstraints();
 		redirectsConstraints.insets = new Insets(0, 0, 0, 7);
 		followRedirectsButton = new JCheckBox(LangResources.get("followRedirects"));
@@ -820,6 +868,21 @@ public class RequestComponent extends JPanel {
 		setHttpVersion(HttpVersion.HTTP_1_1);
 		httpVersionButton.addActionListener(event -> setHttpVersion(httpVersion == HttpVersion.HTTP_2 ? HttpVersion.HTTP_1_1 : HttpVersion.HTTP_2));
 		redirectsRow.add(httpVersionButton, redirectsConstraints);
+
+		// Each click switches the enforced IP version: Auto, IPv4, IPv6
+		ipVersionButton = new Button(getIpVersionButtonText(IpVersionMode.AUTO), (IconKind) null, ButtonStyle.SECONDARY);
+		ipVersionButton.setToolTipText(LangResources.get("ipVersion") + ": " + LangResources.get("ipVersionTooltip"));
+		ipVersionButton.getAccessibleContext().setAccessibleName(LangResources.get("ipVersion"));
+		// Fixed width for the widest text, so the button does not change its size when toggled
+		int ipVersionButtonWidth = 0;
+		for (final IpVersionMode selectableIpVersionMode : IpVersionMode.values()) {
+			ipVersionButton.setText(getIpVersionButtonText(selectableIpVersionMode));
+			ipVersionButtonWidth = Math.max(ipVersionButtonWidth, ipVersionButton.getPreferredSize().width);
+		}
+		ipVersionButton.setPreferredSize(new Dimension(ipVersionButtonWidth, ipVersionButton.getPreferredSize().height));
+		setIpVersionMode(IpVersionMode.AUTO);
+		ipVersionButton.addActionListener(event -> setIpVersionMode(ipVersionMode.next()));
+		redirectsRow.add(ipVersionButton, redirectsConstraints);
 
 		redirectsConstraints.weightx = 1;
 		redirectsRow.add(Box.createGlue(), redirectsConstraints);
@@ -1314,7 +1377,7 @@ public class RequestComponent extends JPanel {
 			}
 		}
 
-		final WorkerSimple<HttpResponse> worker = new ExecuteHttpRequestWorker(null, openApiRequest, proxy, getTlsCheckConfiguration().getTrustManager(), !getTlsCheckConfiguration().getCheckCn());
+		final WorkerSimple<HttpResponse> worker = new ExecuteHttpRequestWorker(null, openApiRequest, proxy, getTlsCheckConfiguration().getTrustManager(), !getTlsCheckConfiguration().getCheckCn(), getIpVersionMode());
 		final ProgressDialog<WorkerSimple<HttpResponse>> progressDialog = new ProgressDialog<>(getWindow(), RestClient.APPLICATION_NAME, LangResources.get("sendRequest"), worker);
 		final Result dialogResult = progressDialog.open();
 		if (dialogResult == Result.CANCELED) {

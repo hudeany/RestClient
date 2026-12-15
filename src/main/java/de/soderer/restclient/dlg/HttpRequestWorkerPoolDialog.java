@@ -6,6 +6,7 @@ import java.net.Proxy;
 import de.soderer.network.HttpRequest;
 import de.soderer.network.HttpResponse;
 import de.soderer.network.TlsCheckConfiguration;
+import de.soderer.restclient.ipversion.IpVersionMode;
 import de.soderer.restclient.worker.ExecuteHttpRequestWorker;
 import de.soderer.utilities.worker.WorkerSimple;
 
@@ -28,6 +29,7 @@ public class HttpRequestWorkerPoolDialog extends WorkerPoolDialog {
 	private final HttpRequest httpRequest;
 	private final Proxy proxy;
 	private final TlsCheckConfiguration tlsCheckConfiguration;
+	private final IpVersionMode ipVersionMode;
 
 	/**
 	 * Creates the dialog. The workers are started by {@link #open()}.
@@ -39,8 +41,9 @@ public class HttpRequestWorkerPoolDialog extends WorkerPoolDialog {
 	 *        {@link #DEFAULT_CONNECT_TIMEOUT_MILLIS} and {@link #DEFAULT_READ_TIMEOUT_MILLIS} are set on it
 	 * @param proxy proxy to use, {@link Proxy#NO_PROXY} for a direct connection, or null for the default
 	 * @param tlsCheckConfiguration TLS check configuration for the requests
+	 * @param ipVersionMode IP version to enforce for the connections, null or {@link IpVersionMode#AUTO} for no restriction
 	 */
-	public HttpRequestWorkerPoolDialog(final Window parent, final String title, final String text, final HttpRequest httpRequest, final Proxy proxy, final TlsCheckConfiguration tlsCheckConfiguration) {
+	public HttpRequestWorkerPoolDialog(final Window parent, final String title, final String text, final HttpRequest httpRequest, final Proxy proxy, final TlsCheckConfiguration tlsCheckConfiguration, final IpVersionMode ipVersionMode) {
 		super(parent, title, text);
 
 		// Safety net for cancellation: HttpRequest.cancel() (disconnect) reliably aborts a blocked read, but not
@@ -56,12 +59,13 @@ public class HttpRequestWorkerPoolDialog extends WorkerPoolDialog {
 		this.httpRequest = httpRequest;
 		this.proxy = proxy;
 		this.tlsCheckConfiguration = tlsCheckConfiguration;
+		this.ipVersionMode = ipVersionMode;
 	}
 
 	@Override
 	protected WorkerSimple<?> createWorker() {
 		try {
-			return new ExecuteHttpRequestWorker(null, httpRequest, proxy, tlsCheckConfiguration.getTrustManager(), !tlsCheckConfiguration.getCheckCn());
+			return new ExecuteHttpRequestWorker(null, httpRequest, proxy, tlsCheckConfiguration.getTrustManager(), !tlsCheckConfiguration.getCheckCn(), ipVersionMode);
 		} catch (final Exception e) {
 			throw new RuntimeException(e);
 		}

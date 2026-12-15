@@ -28,6 +28,10 @@ Request parameters
 	                                  version is negotiated (TLS ALPN for https, h2c upgrade for http); if the
 	                                  server does not support it, HTTP/1.1 is used. With -v the actually used
 	                                  version is printed.
+	--ip-version <auto|4|6>          IP version to connect with: auto (default, chosen by OS and JVM), 4 (IPv4 only)
+	                                  or 6 (IPv6 only). With a proxy it applies to the connection to the proxy.
+	-4, --ipv4                       Same as --ip-version 4
+	-6, --ipv6                       Same as --ip-version 6
 	--header <name: value>          Adds an HTTP request header. Repeatable.
 	--url-param <name=value>         Adds a URL (query string) parameter. Repeatable.
 	--form-param <name=value>        Adds an HTML form (application/x-www-form-urlencoded) parameter. Repeatable.

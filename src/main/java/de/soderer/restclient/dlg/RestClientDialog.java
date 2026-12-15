@@ -69,6 +69,8 @@ import de.soderer.pac.utilities.ProxyConfiguration;
 import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
 import de.soderer.restclient.RestClient;
 import de.soderer.restclient.image.ImageManager;
+import de.soderer.restclient.ipversion.IpVersionEnforcement;
+import de.soderer.restclient.ipversion.IpVersionMode;
 import de.soderer.restclient.worker.ExecuteHttpRequestWorker;
 import de.soderer.swing.SwingColor;
 import de.soderer.swing.modern.Button;
@@ -111,9 +113,11 @@ public class RestClientDialog extends UpdateableGuiApplication {
 	private static final int ACTION_BUTTON_HEIGHT = 44;
 
 	/**
-	 * Minimum width of the request part (left side of the split pane), so the divider cannot be dragged
-	 * so far to the left that the request fields and buttons become unusable. The response part gets its
-	 * minimum width implicitly from its fixed-width rows (download target, action buttons).
+	 * Lower bound for the minimum width of the request part (left side of the split pane), so the divider cannot
+	 * be dragged so far to the left that the request fields and buttons become unusable. The actual minimum width
+	 * is at least the width of the row with the redirect, proxy, HTTP version and IP version buttons (see
+	 * {@link RequestComponent#getRequiredMinimumWidth()}). The response part gets its minimum width implicitly from
+	 * its fixed-width rows (download target, action buttons).
 	 */
 	private static final int REQUEST_PART_MIN_WIDTH = 420;
 
@@ -147,6 +151,9 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		splitPane.setResizeWeight(0.5);
 		splitPane.setContinuousLayout(true);
 		ModernUi.styleSplitPane(splitPane);
+		// The window must not get narrower than the split pane needs for the minimum widths of both parts
+		// (plus the main panel border and some space for the window decoration)
+		final int minimumWindowWidth = Math.max(500, splitPane.getMinimumSize().width + 16 + 32);
 
 		// Presets may only be loaded after both parts exist, because applying a preset
 		// also writes into the response part (download target, response data path)
@@ -164,7 +171,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		setContentPane(contentPane);
 
 		setSize(1200, 900);
-		setMinimumSize(new Dimension(500, 450));
+		setMinimumSize(new Dimension(minimumWindowWidth, 450));
 		// Centered with the final size (the SWT variant centered before setting the size)
 		setLocationRelativeTo(null);
 
@@ -179,6 +186,11 @@ public class RestClientDialog extends UpdateableGuiApplication {
 			public void windowOpened(final WindowEvent event) {
 				// A proportional divider location only works once the split pane has its real size
 				splitPane.setDividerLocation(0.5);
+				// The proportional location ignores the minimum size of the request part, so it is corrected here.
+				// Dragging the divider respects the minimum size anyway, so it acts as a stop for the request part.
+				if (splitPane.getDividerLocation() < splitPane.getMinimumDividerLocation()) {
+					splitPane.setDividerLocation(splitPane.getMinimumDividerLocation());
+				}
 
 				// Deferred, so the main window is completely shown before a possible update dialog appears
 				SwingUtilities.invokeLater(() -> runDailyUpdateCheck());
@@ -260,7 +272,11 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		requestCard.setContent(requestPart);
 		// The request part lives in a scroll pane, whose minimum size is next to nothing, so JSplitPane
 		// would let the divider squeeze it almost completely. Only the width matters for a horizontal split.
-		requestCard.setMinimumSize(new Dimension(REQUEST_PART_MIN_WIDTH, 0));
+		// The minimum width keeps the row with the redirect, proxy, HTTP version and IP version buttons
+		// completely visible; the card's own padding is the difference of both preferred widths.
+		final int cardPaddingWidth = Math.max(0, requestCard.getPreferredSize().width - requestPart.getPreferredSize().width);
+		final int requestCardMinimumWidth = Math.max(REQUEST_PART_MIN_WIDTH, requestPart.getRequiredMinimumWidth() + cardPaddingWidth);
+		requestCard.setMinimumSize(new Dimension(requestCardMinimumWidth, 0));
 		return requestCard;
 	}
 
@@ -593,6 +609,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 			requestPart.setProxyUrl("");
 			requestPart.setMaxRedirects(0);
 			requestPart.setHttpVersion(HttpVersion.HTTP_1_1);
+			requestPart.setIpVersionMode(IpVersionMode.AUTO);
 			requestPart.setHttpMethod("GET");
 			requestPart.setServiceUrl("");
 			requestPart.setTlsCheckConfiguration(new TlsCheckConfiguration(TlsCheckConfigurationType.SystemTrustStore, true));
@@ -617,6 +634,8 @@ public class RestClientDialog extends UpdateableGuiApplication {
 			// Older presets saved before this field existed simply won't have it -> default to HTTP/1.1.
 			// Set before the method, since the version determines the selectable methods (PATCH only with HTTP/2)
 			requestPart.setHttpVersion(RequestComponent.parseHttpVersion((String) jsonObject.getSimpleValue("httpVersion")));
+			// Older presets saved before this field existed simply won't have it -> default to Auto
+			requestPart.setIpVersionMode(IpVersionMode.parse((String) jsonObject.getSimpleValue("ipVersion")));
 			requestPart.setHttpMethod((String) jsonObject.getSimpleValue("httpMethod"));
 			requestPart.setServiceUrl((String) jsonObject.getSimpleValue("serviceUrl"));
 
@@ -712,6 +731,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		requestPresetJsonObject.add("maxRedirects", requestPart.getMaxRedirects());
 		requestPresetJsonObject.add("httpMethod", requestPart.getHttpMethod());
 		requestPresetJsonObject.add("httpVersion", requestPart.getHttpVersion().getProtocolName());
+		requestPresetJsonObject.add("ipVersion", requestPart.getIpVersionMode().getDisplayName());
 		requestPresetJsonObject.add("serviceUrl", requestPart.getServiceUrl());
 
 		final TlsCheckConfiguration tlsCheckConfiguration = requestPart.getTlsCheckConfiguration();
@@ -1038,6 +1058,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		String proxyUrl = null;
 		String cacertFile = null;
 		HttpVersion httpVersion = HttpVersion.HTTP_1_1;
+		IpVersionMode ipVersionMode = IpVersionMode.AUTO;
 		final Map<String, String> httpHeaders = new LinkedHashMap<>();
 
 		for (int i = 0; i < tokens.size(); i++) {
@@ -1076,6 +1097,10 @@ public class RestClientDialog extends UpdateableGuiApplication {
 				httpVersion = HttpVersion.HTTP_2;
 			} else if ("--http1.1".equals(token)) {
 				httpVersion = HttpVersion.HTTP_1_1;
+			} else if ("-4".equals(token) || "--ipv4".equals(token)) {
+				ipVersionMode = IpVersionMode.IPV4;
+			} else if ("-6".equals(token) || "--ipv6".equals(token)) {
+				ipVersionMode = IpVersionMode.IPV6;
 			} else if ("--url".equals(token) && i + 1 < tokens.size()) {
 				url = tokens.get(++i);
 			} else if (url == null && !token.startsWith("-")) {
@@ -1122,6 +1147,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		requestPart.setMaxRedirects(maxRedirects);
 		// Version before method, since the version determines the selectable methods (PATCH only with HTTP/2)
 		requestPart.setHttpVersion(httpVersion);
+		requestPart.setIpVersionMode(ipVersionMode);
 		requestPart.setHttpMethod(httpMethod == null ? "GET" : httpMethod);
 		requestPart.setServiceUrl(serviceUrl);
 		requestPart.setServiceMethod(null);
@@ -1296,6 +1322,9 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		if (requestPart.getHttpVersion() != HttpVersion.HTTP_1_1) {
 			requestYamlMapping.add("httpVersion", requestPart.getHttpVersion().getProtocolName());
 		}
+		if (requestPart.getIpVersionMode() != IpVersionMode.AUTO) {
+			requestYamlMapping.add("ipVersion", requestPart.getIpVersionMode().getDisplayName());
+		}
 
 		final YamlScalar serviceUrlKeyYamlScalar = new YamlScalar("serviceUrl");
 		final YamlScalar serviceUrlYamlScalar = new YamlScalar(requestPart.getServiceUrl());
@@ -1463,6 +1492,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		requestPart.setMaxRedirects(maxRedirectsObject == null ? 0 : ((Number) maxRedirectsObject).intValue());
 		// Version before method, since the version determines the selectable methods (PATCH only with HTTP/2)
 		requestPart.setHttpVersion(RequestComponent.parseHttpVersion((String) requestYamlMapping.getSimpleValue("httpVersion")));
+		requestPart.setIpVersionMode(IpVersionMode.parse((String) requestYamlMapping.getSimpleValue("ipVersion")));
 		requestPart.setHttpMethod((String) requestYamlMapping.getSimpleValue("httpMethod"));
 		requestPart.setServiceUrl((String) requestYamlMapping.getSimpleValue("serviceUrl"));
 
@@ -1877,7 +1907,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 
 				final LocalDateTime start = LocalDateTime.now();
 
-				worker = new ExecuteHttpRequestWorker(null, httpRequest, proxy, requestPart.getTlsCheckConfiguration().getTrustManager(), !requestPart.getTlsCheckConfiguration().getCheckCn());
+				worker = new ExecuteHttpRequestWorker(null, httpRequest, proxy, requestPart.getTlsCheckConfiguration().getTrustManager(), !requestPart.getTlsCheckConfiguration().getCheckCn(), requestPart.getIpVersionMode());
 				HttpResponse httpResponse;
 				final ProgressDialog<WorkerSimple<HttpResponse>> progressDialog = new ProgressDialog<>(this, RestClient.APPLICATION_NAME, LangResources.get("sendRequest"), worker);
 				final Result dialogResult = progressDialog.open();
@@ -1938,11 +1968,16 @@ public class RestClientDialog extends UpdateableGuiApplication {
 			responsePart.clearResponse();
 
 			try {
+				// Checked before asking for the worker settings, which would be in vain otherwise
+				IpVersionEnforcement.checkAvailable(requestPart.getIpVersionMode());
+
 				final MultipleWorkerConfigurationDialog configurationDialog = new MultipleWorkerConfigurationDialog(this, LangResources.get("multipleWorkerSettings"));
 				final Boolean result = configurationDialog.open();
 				if (result != null && result) {
 					checkHttpMethodSupportedByHttpVersion(requestPart.getHttpMethod(), requestPart.getHttpVersion());
 					final HttpRequest httpRequest = new HttpRequest(HttpMethod.getHttpMethodByName(requestPart.getHttpMethod()), requestPart.getServiceUrl() + (StringUtilities.isNotBlank(requestPart.getServiceMethod()) ? "/" + requestPart.getServiceMethod() : ""));
+					// Checked here, since the worker pool creates its workers only after its dialog was opened
+					IpVersionEnforcement.checkUrlHost(httpRequest.getUrl(), requestPart.getIpVersionMode());
 					httpRequest.setMaxRedirects(requestPart.getMaxRedirects());
 					httpRequest.setHttpVersion(requestPart.getHttpVersion());
 
@@ -1997,7 +2032,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 						DateUtilities.getShortHumanReadableTimespan(Duration.ofSeconds(configurationDialog.getPauseSeconds()), true, false),
 						DateUtilities.getShortHumanReadableTimespan(Duration.ofSeconds(configurationDialog.getRampUpSeconds()), true, false));
 
-					final HttpRequestWorkerPoolDialog dialog = new HttpRequestWorkerPoolDialog(this, LangResources.get("multipleRequest"), dialogText, httpRequest, proxy, requestPart.getTlsCheckConfiguration());
+					final HttpRequestWorkerPoolDialog dialog = new HttpRequestWorkerPoolDialog(this, LangResources.get("multipleRequest"), dialogText, httpRequest, proxy, requestPart.getTlsCheckConfiguration(), requestPart.getIpVersionMode());
 					dialog.setParallelWorkerAmount(configurationDialog.getWorkerCount());
 					dialog.setRepetitionsPerWorker(tasksPerWorker);
 					dialog.setSleepTime(Duration.ofSeconds(configurationDialog.getPauseSeconds()));

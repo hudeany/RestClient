@@ -43,6 +43,8 @@ import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
 import de.soderer.restclient.dlg.RestClientDialog;
 import de.soderer.restclient.helper.IdpHelper;
 import de.soderer.restclient.helper.ResponseDataPathEvaluator;
+import de.soderer.restclient.ipversion.IpVersionEnforcement;
+import de.soderer.restclient.ipversion.IpVersionMode;
 import de.soderer.restclient.worker.ExecuteHttpRequestWorker;
 import de.soderer.swing.modern.ErrorDialog;
 import de.soderer.utilities.ConfigurationProperties;
@@ -194,6 +196,9 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 	 *         -1 if the GUI was opened and keeps running (System.exit() must not be called then)
 	 */
 	protected static int _main(final String[] args) {
+		// Must run before the first DNS lookup of the JVM (disables the JVM DNS cache, loads the IPv4/IPv6 resolver)
+		IpVersionEnforcement.initialize();
+
 		ApplicationUpdateUtilities.removeUpdateLeftovers();
 
 		try (InputStream resourceStream = RestClient.class.getResourceAsStream(VERSION_RESOURCE_FILE)) {
@@ -269,6 +274,7 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 			String cliUrl = null;
 			String cliMethod = null;
 			String cliHttpVersion = null;
+			String cliIpVersion = null;
 			final Map<String, String> cliHeaders = new LinkedHashMap<>();
 			final Map<String, String> cliUrlParameters = new LinkedHashMap<>();
 			final Map<String, String> cliFormParameters = new LinkedHashMap<>();
@@ -306,6 +312,17 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 						break;
 					case "--http-version":
 						cliHttpVersion = requireValue(arguments, i++, argument);
+						break;
+					case "--ip-version":
+						cliIpVersion = requireValue(arguments, i++, argument);
+						break;
+					case "-4":
+					case "--ipv4":
+						cliIpVersion = IpVersionMode.IPV4.getDisplayName();
+						break;
+					case "-6":
+					case "--ipv6":
+						cliIpVersion = IpVersionMode.IPV6.getDisplayName();
 						break;
 					case "--header": {
 						final String headerLine = requireValue(arguments, i++, argument);
@@ -448,6 +465,8 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 				String httpMethod = "GET";
 				// null means "not set": the HttpRequest default is used then
 				String httpVersion = null;
+				// null means "not set": no restriction (Auto)
+				String ipVersion = null;
 				String serviceUrl = null;
 				final Map<String, String> httpHeaders = new LinkedHashMap<>();
 				final Map<String, String> urlParameters = new LinkedHashMap<>();
@@ -481,6 +500,7 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 					maxRedirects = maxRedirectsObject == null ? 0 : ((Number) maxRedirectsObject).intValue();
 					httpMethod = (String) presetJsonObject.getSimpleValue("httpMethod");
 					httpVersion = (String) presetJsonObject.getSimpleValue("httpVersion");
+					ipVersion = (String) presetJsonObject.getSimpleValue("ipVersion");
 					serviceUrl = (String) presetJsonObject.getSimpleValue("serviceUrl");
 					final String serviceMethod = (String) presetJsonObject.getSimpleValue("serviceMethod");
 					if (StringUtilities.isNotBlank(serviceMethod)) {
@@ -549,6 +569,7 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 						maxRedirects = maxRedirectsObject == null ? 0 : ((Number) maxRedirectsObject).intValue();
 						httpMethod = (String) requestYamlMapping.getSimpleValue("httpMethod");
 						httpVersion = (String) requestYamlMapping.getSimpleValue("httpVersion");
+						ipVersion = (String) requestYamlMapping.getSimpleValue("ipVersion");
 						serviceUrl = (String) requestYamlMapping.getSimpleValue("serviceUrl");
 						final String serviceMethod = (String) requestYamlMapping.getSimpleValue("serviceMethod");
 						if (StringUtilities.isNotBlank(serviceMethod)) {
@@ -623,6 +644,17 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 				// Checked up front (also for versions from a preset or request file), so an invalid value
 				// is reported as a parameter error together with the usage text
 				final HttpVersion resolvedHttpVersion = parseRequestHttpVersion(httpVersion);
+				if (cliIpVersion != null) {
+					ipVersion = cliIpVersion;
+				}
+				final IpVersionMode resolvedIpVersionMode;
+				try {
+					resolvedIpVersionMode = IpVersionMode.parse(ipVersion);
+				} catch (@SuppressWarnings("unused") final IllegalArgumentException e) {
+					throw new ParameterException("ip-version", "Unsupported IP version '" + ipVersion + "' (supported: auto, 4, 6)");
+				}
+				// Checked before the optional IdP token request, so nothing is sent if the IP version cannot be enforced
+				IpVersionEnforcement.checkAvailable(resolvedIpVersionMode);
 				// Checked up front (also for methods from a preset or request file), since HttpURLConnection
 				// would only reject an unsupported method like PATCH or CONNECT when sending the request.
 				// PATCH is only possible with HTTP/2, which is sent via java.net.http.HttpClient.
@@ -754,7 +786,7 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 				// Passing null here (no progress reporting), same as RestClientDialog.executeRequest()
 				// does for the GUI - a single one-shot CLI request needs no progress bar, and printing
 				// one would pollute stdout for scripted/piped usage anyway.
-				final ExecuteHttpRequestWorker worker = new ExecuteHttpRequestWorker(null, httpRequest, proxy, tlsCheckConfiguration.getTrustManager(), !tlsCheckConfiguration.getCheckCn());
+				final ExecuteHttpRequestWorker worker = new ExecuteHttpRequestWorker(null, httpRequest, proxy, tlsCheckConfiguration.getTrustManager(), !tlsCheckConfiguration.getCheckCn(), resolvedIpVersionMode);
 				worker.run();
 				final HttpResponse httpResponse;
 				try {
