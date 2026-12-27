@@ -74,6 +74,8 @@ import de.soderer.restclient.helper.DkimCheck;
 import de.soderer.restclient.helper.DkimCheck.DkimCheckResult;
 import de.soderer.restclient.helper.DnsQuery;
 import de.soderer.restclient.helper.DnsQuery.DnsQueryResult;
+import de.soderer.restclient.helper.TlsQuery;
+import de.soderer.restclient.helper.TlsQuery.TlsQueryResult;
 import de.soderer.restclient.image.ImageManager;
 import de.soderer.restclient.ipversion.IpVersionEnforcement;
 import de.soderer.restclient.ipversion.IpVersionMode;
@@ -135,6 +137,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 
 	private Button exportRequestResponseButton;
 	private Button dnsButton;
+	private Button tlsButton;
 	private Button pingButton;
 	private Button wakeOnLanButton;
 
@@ -321,7 +324,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		importRequestResponseButton.addActionListener(event -> importRequestResponse());
 		exportImportContainer.add(importRequestResponseButton);
 
-		// Second row: "Multiple request" takes the free width, DNS, ping and Wake-on-LAN sit at the right edge,
+		// Second row: "Multiple request" takes the free width, DNS, TLS, ping and Wake-on-LAN sit at the right edge,
 		// ping and Wake-on-LAN in the same columns as export and import
 		final JPanel multipleRequestRow = new JPanel(new BorderLayout(8, 0));
 		multipleRequestRow.setOpaque(false);
@@ -332,6 +335,10 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		dnsButton = new Button(LangResources.get("dns"), (IconKind) null, ButtonStyle.SECONDARY);
 		dnsButton.setToolTipText(LangResources.get("dnsTooltip"));
 		dnsButton.addActionListener(event -> openDnsMenu());
+
+		tlsButton = new Button(LangResources.get("tls"), (IconKind) null, ButtonStyle.SECONDARY);
+		tlsButton.setToolTipText(LangResources.get("tlsTooltip"));
+		tlsButton.addActionListener(event -> executeTlsQuery());
 
 		final JPanel networkToolsContainer = new JPanel(new GridLayout(1, 2, 8, 0));
 		networkToolsContainer.setOpaque(false);
@@ -345,10 +352,14 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		wakeOnLanButton.addActionListener(event -> executeWakeOnLan());
 		networkToolsContainer.add(wakeOnLanButton);
 
-		// The DNS button keeps its small natural width, so the window can still be made nearly as narrow as without it
+		// The DNS and TLS buttons keep their small natural width, so the window can still be made nearly as narrow as without them
+		final JPanel dnsTlsContainer = new JPanel(new BorderLayout(8, 0));
+		dnsTlsContainer.setOpaque(false);
+		dnsTlsContainer.add(dnsButton, BorderLayout.WEST);
+		dnsTlsContainer.add(tlsButton, BorderLayout.CENTER);
 		final JPanel networkToolsRow = new JPanel(new BorderLayout(8, 0));
 		networkToolsRow.setOpaque(false);
-		networkToolsRow.add(dnsButton, BorderLayout.WEST);
+		networkToolsRow.add(dnsTlsContainer, BorderLayout.WEST);
 		networkToolsRow.add(networkToolsContainer, BorderLayout.CENTER);
 		multipleRequestRow.add(networkToolsRow, BorderLayout.EAST);
 
@@ -360,9 +371,10 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		exportRequestResponseButton.setPreferredSize(new Dimension(rightButtonWidth, ACTION_BUTTON_HEIGHT));
 		importRequestResponseButton.setPreferredSize(new Dimension(rightButtonWidth, ACTION_BUTTON_HEIGHT));
 		sendRequestRow.add(exportImportContainer, BorderLayout.EAST);
-		// DNS, ping and Wake-on-LAN have the same height as "Multiple request"
+		// DNS, TLS, ping and Wake-on-LAN have the same height as "Multiple request"
 		final int networkToolsHeight = multipleRequestButton.getPreferredSize().height;
 		dnsButton.setPreferredSize(new Dimension(dnsButton.getPreferredSize().width, networkToolsHeight));
+		tlsButton.setPreferredSize(new Dimension(tlsButton.getPreferredSize().width, networkToolsHeight));
 		pingButton.setPreferredSize(new Dimension(rightButtonWidth, networkToolsHeight));
 		wakeOnLanButton.setPreferredSize(new Dimension(rightButtonWidth, networkToolsHeight));
 
@@ -1734,6 +1746,48 @@ public class RestClientDialog extends UpdateableGuiApplication {
 				} finally {
 					dnsButton.setEnabled(true);
 					setCursor(Cursor.getDefaultCursor());
+				}
+			}
+		}.execute();
+	}
+
+	/**
+	 * Queries the TLS information of the server of the service URL, especially its certificates. The connection
+	 * goes through the request's proxy, and the certificate is judged by the request's TLS check. Runs in the
+	 * background, the result is shown in a dialog, so the response part keeps the last response.
+	 */
+	private void executeTlsQuery() {
+		final String serviceUrl = requestPart.getServiceUrl();
+		if (StringUtilities.isBlank(serviceUrl)) {
+			showErrorMessage(LangResources.get("tls"), LangResources.get("tlsNoHost"));
+			return;
+		}
+
+		final TlsCheckConfiguration tlsCheckConfiguration = requestPart.getTlsCheckConfiguration();
+		tlsButton.setEnabled(false);
+		setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+		new SwingWorker<TlsQueryResult, Void>() {
+			@Override
+			protected TlsQueryResult doInBackground() throws Exception {
+				return TlsQuery.execute(serviceUrl, getRequestProxy(serviceUrl), tlsCheckConfiguration);
+			}
+
+			@Override
+			protected void done() {
+				// Before the dialog is opened, because it blocks until it is closed
+				tlsButton.setEnabled(true);
+				setCursor(Cursor.getDefaultCursor());
+				try {
+					new TlsInformationDialog(RestClientDialog.this, get()).open();
+				} catch (final Exception e) {
+					final Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+					if (cause instanceof IllegalArgumentException) {
+						showErrorMessage(LangResources.get("tls"), LangResources.get("tlsNoHost"));
+					} else if (cause instanceof IllegalStateException) {
+						showErrorMessage(LangResources.get("tls"), cause.getMessage());
+					} else {
+						showErrorMessage(LangResources.get("tls"), LangResources.get("tlsNoConnection", cause.getClass().getSimpleName() + ": " + cause.getMessage()));
+					}
 				}
 			}
 		}.execute();

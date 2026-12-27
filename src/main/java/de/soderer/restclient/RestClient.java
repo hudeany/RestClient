@@ -3,6 +3,7 @@ package de.soderer.restclient;
 import java.awt.GraphicsEnvironment;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +51,8 @@ import de.soderer.restclient.helper.DnsQuery;
 import de.soderer.restclient.helper.DnsQuery.DnsQueryResult;
 import de.soderer.restclient.helper.IdpHelper;
 import de.soderer.restclient.helper.ResponseDataPathEvaluator;
+import de.soderer.restclient.helper.TlsQuery;
+import de.soderer.restclient.helper.TlsQuery.TlsQueryResult;
 import de.soderer.restclient.ipversion.IpVersionEnforcement;
 import de.soderer.restclient.ipversion.IpVersionMode;
 import de.soderer.restclient.worker.ExecuteHttpRequestWorker;
@@ -303,6 +306,7 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 			String cliRequestFile = null;
 			boolean cliListPresets = false;
 			String cliDnsUrl = null;
+			String cliTlsUrl = null;
 			String cliDkimDomain = null;
 			String cliDkimSelector = null;
 			String cliDkimKeyFile = null;
@@ -421,6 +425,9 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 					case "--dns":
 						cliDnsUrl = requireValue(arguments, i++, argument);
 						break;
+					case "--tls":
+						cliTlsUrl = requireValue(arguments, i++, argument);
+						break;
 					case "--dkim":
 						cliDkimDomain = requireValue(arguments, i++, argument);
 						break;
@@ -487,6 +494,11 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 
 				if (cliDnsUrl != null) {
 					return printDnsInformation(cliDnsUrl, cliOutputFile);
+				}
+
+				if (cliTlsUrl != null) {
+					return printTlsInformation(cliTlsUrl, cliProxy, cliTlsCheckType == null ? new TlsCheckConfiguration(TlsCheckConfigurationType.SystemTrustStore, cliTlsCheckCn == null || cliTlsCheckCn)
+							: createTlsCheckConfiguration(cliTlsCheckType, cliTlsCheckFile, cliTlsCheckPassword, cliTlsCheckCn), cliOutputFile);
 				}
 
 				if (cliDkimDomain != null) {
@@ -726,13 +738,7 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 					maxRedirects = cliMaxRedirects;
 				}
 				if (cliTlsCheckType != null) {
-					final TlsCheckConfigurationType type = TlsCheckConfigurationType.getTlsCheckConfigurationByName(cliTlsCheckType);
-					final boolean checkCn = cliTlsCheckCn != null ? cliTlsCheckCn : type != TlsCheckConfigurationType.NoCheck;
-					tlsCheckConfiguration = new TlsCheckConfiguration(
-							type,
-							cliTlsCheckFile == null ? null : new File(cliTlsCheckFile),
-							cliTlsCheckPassword == null ? null : cliTlsCheckPassword.toCharArray(),
-							checkCn);
+					tlsCheckConfiguration = createTlsCheckConfiguration(cliTlsCheckType, cliTlsCheckFile, cliTlsCheckPassword, cliTlsCheckCn);
 				}
 				if (cliDownloadTarget != null) {
 					downloadTarget = cliDownloadTarget;
@@ -946,6 +952,43 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 
 		writeOutput(dnsQueryResult.text(), outputFile);
 		return dnsQueryResult.hostFound() ? 0 : 1;
+	}
+
+	private static TlsCheckConfiguration createTlsCheckConfiguration(final String typeName, final String filePath, final String password, final Boolean checkCn) throws Exception {
+		final TlsCheckConfigurationType type = TlsCheckConfigurationType.getTlsCheckConfigurationByName(typeName);
+		return new TlsCheckConfiguration(
+				type,
+				filePath == null ? null : new File(filePath),
+				password == null ? null : password.toCharArray(),
+				checkCn != null ? checkCn : type != TlsCheckConfigurationType.NoCheck);
+	}
+
+	/**
+	 * Queries the TLS information of a server and prints it or writes it to a file.
+	 *
+	 * @param urlOrHost URL, host name or IP address
+	 * @param proxyUrl proxy setting as for requests, blank for the system default
+	 * @param tlsCheckConfiguration the TLS check to judge the certificate
+	 * @param outputFile path of the output file, blank to print to stdout
+	 * @return exit code: 0 if the TLS check accepts the certificate, 1 if not or if the connection failed
+	 */
+	private static int printTlsInformation(final String urlOrHost, final String proxyUrl, final TlsCheckConfiguration tlsCheckConfiguration, final String outputFile) throws Exception {
+		final String host;
+		try {
+			host = DnsInformationCollector.getHost(urlOrHost);
+		} catch (@SuppressWarnings("unused") final IllegalArgumentException e) {
+			throw new ParameterException("tls", "No valid URL, host name or IP address: '" + urlOrHost + "'");
+		}
+		final Proxy proxy = resolveProxy(proxyUrl, "https://" + (host.contains(":") ? "[" + host + "]" : host));
+		final TlsQueryResult tlsQueryResult;
+		try {
+			tlsQueryResult = TlsQuery.execute(urlOrHost, proxy, tlsCheckConfiguration);
+		} catch (final IOException e) {
+			// Some messages only consist of the host name
+			throw new IOException(LangResources.get("tlsNoConnection", e.getClass().getSimpleName() + ": " + e.getMessage()), e);
+		}
+		writeOutput(tlsQueryResult.getText(), outputFile);
+		return tlsQueryResult.successful() ? 0 : 1;
 	}
 
 	/**
