@@ -23,6 +23,7 @@ RestClient combines a Swing GUI for exploring and testing REST services with a c
 - **Multiple request tests**: run requests with parallel workers, repetitions, sleep and ramp-up time, and see success and error counts and min/average/max durations
 - **Random parameters**: placeholders like `${rnd:UUID}` for generated values in URLs, headers and bodies
 - **DNS query**: show all DNS information about the host of the service URL (addresses, mail servers, TXT, CAA, DNSSEC and more)
+- **DKIM check**: look up the DKIM keys of a domain in DNS and check whether a private key file belongs to them
 - **Auto update**: check for and install new versions from within the application
 
 ## Requirements
@@ -53,7 +54,7 @@ The main window shows the request on the left and the response on the right.
 - **Response**: status code, response time, IP address, headers and the rendered body. Edit the data path to narrow down the shown content.
 - **Presets**: save the current request under a name and load it again later.
 - **Export / Import**: write the request and response to a YAML file, or the request as cURL command, and import both formats again.
-- **DNS**: query all DNS information about the host of the service URL, its domain, mail policies and the names of its IP addresses.
+- **DNS**: query all DNS information about the host of the service URL, its domain, mail policies and the names of its IP addresses, or check the DKIM keys of a domain.
 - **Multiple request tests**: start parallel workers to repeat the request, e.g. as a simple load test, and save the results.
 
 ## Command line
@@ -66,6 +67,7 @@ java -jar RestClient.jar --preset <name> [options...]
 java -jar RestClient.jar --request-file <path> [options...]
 java -jar RestClient.jar --list-presets
 java -jar RestClient.jar --dns <url|host> [--output <path>]
+java -jar RestClient.jar --dkim <domain> [--dkim-selector <selectors>] [--dkim-key-file <path>] [--output <path>]
 ```
 
 One of `--url`, `--preset` or `--request-file` is required to send a request. A preset or request file is loaded first and every other option then overrides its values (or, for `--header`, `--url-param` and `--form-param`, adds to them). This works the same way as loading a preset in the GUI and changing single fields afterwards.
@@ -89,6 +91,9 @@ java -jar RestClient.jar --url https://example.com/api/secure \
 
 # Show all DNS information about a host
 java -jar RestClient.jar --dns https://www.example.com
+
+# Check whether a private DKIM key belongs to the key published in DNS
+java -jar RestClient.jar --dkim example.com --dkim-selector mail --dkim-key-file dkim.pem
 
 # Trust only a given server certificate
 java -jar RestClient.jar --url https://internal.example.com/api \

@@ -8,6 +8,7 @@ import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.PrivateKey;
 import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -38,11 +39,14 @@ import de.soderer.network.HttpUtilities;
 import de.soderer.network.HttpVersion;
 import de.soderer.network.TlsCheckConfiguration;
 import de.soderer.network.TlsCheckConfiguration.TlsCheckConfigurationType;
+import de.soderer.network.dkim.DkimPrivateKeyReader;
 import de.soderer.network.dns.DnsInformation;
 import de.soderer.network.dns.DnsInformationCollector;
 import de.soderer.pac.utilities.ProxyConfiguration;
 import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
 import de.soderer.restclient.dlg.RestClientDialog;
+import de.soderer.restclient.helper.DkimCheck;
+import de.soderer.restclient.helper.DkimCheck.DkimCheckResult;
 import de.soderer.restclient.helper.DnsInformationFormatter;
 import de.soderer.restclient.helper.IdpHelper;
 import de.soderer.restclient.helper.ResponseDataPathEvaluator;
@@ -299,6 +303,10 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 			String cliRequestFile = null;
 			boolean cliListPresets = false;
 			String cliDnsUrl = null;
+			String cliDkimDomain = null;
+			String cliDkimSelector = null;
+			String cliDkimKeyFile = null;
+			String cliDkimKeyPassword = null;
 			String cliOutputFile = null;
 			String cliBasicAuth = null;
 			String cliBearerToken = null;
@@ -413,6 +421,18 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 					case "--dns":
 						cliDnsUrl = requireValue(arguments, i++, argument);
 						break;
+					case "--dkim":
+						cliDkimDomain = requireValue(arguments, i++, argument);
+						break;
+					case "--dkim-selector":
+						cliDkimSelector = requireValue(arguments, i++, argument);
+						break;
+					case "--dkim-key-file":
+						cliDkimKeyFile = requireValue(arguments, i++, argument);
+						break;
+					case "--dkim-key-password":
+						cliDkimKeyPassword = requireValue(arguments, i++, argument);
+						break;
 					case "--output":
 						cliOutputFile = requireValue(arguments, i++, argument);
 						break;
@@ -467,6 +487,12 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 
 				if (cliDnsUrl != null) {
 					return printDnsInformation(cliDnsUrl, cliOutputFile);
+				}
+
+				if (cliDkimDomain != null) {
+					return printDkimCheck(cliDkimDomain, cliDkimSelector, cliDkimKeyFile, cliDkimKeyPassword, cliOutputFile);
+				} else if (cliDkimSelector != null || cliDkimKeyFile != null || cliDkimKeyPassword != null) {
+					throw new ParameterException("dkim", "Missing parameter '--dkim <domain>'");
 				}
 
 				// Values start out as request defaults, then get overwritten by a loaded preset (if any),
@@ -918,13 +944,48 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 			throw new ParameterException("dns", "No valid URL, host name or IP address: '" + urlOrHost + "'");
 		}
 
-		final String text = DnsInformationFormatter.format(dnsInformation);
+		writeOutput(DnsInformationFormatter.format(dnsInformation), outputFile);
+		return dnsInformation.isHostFound() ? 0 : 1;
+	}
+
+	/**
+	 * Looks up the DKIM keys of a domain, optionally compares them with a private key, and prints the result or
+	 * writes it to a file.
+	 *
+	 * @param domainText the signing domain, also accepted as URL or email address
+	 * @param selectors selectors separated by commas, blank to try the usual ones
+	 * @param privateKeyFile path of the private key file, blank to only show the public keys
+	 * @param password password of the private key file, may be null
+	 * @param outputFile path of the output file, blank to print to stdout
+	 * @return exit code: 0 if a usable key was found and belongs to the private key (if given), otherwise 1
+	 */
+	private static int printDkimCheck(final String domainText, final String selectors, final String privateKeyFile, final String password, final String outputFile) throws Exception {
+		final String domain;
+		try {
+			domain = DnsInformationCollector.getHost(domainText);
+		} catch (@SuppressWarnings("unused") final IllegalArgumentException e) {
+			throw new ParameterException("dkim", "No valid domain: '" + domainText + "'");
+		}
+
+		PrivateKey privateKey = null;
+		if (StringUtilities.isNotBlank(privateKeyFile)) {
+			if (!new File(privateKeyFile).isFile()) {
+				throw new ParameterException("dkim-key-file", "File does not exist: '" + privateKeyFile + "'");
+			}
+			privateKey = DkimPrivateKeyReader.readPrivateKey(Path.of(privateKeyFile), password == null ? null : password.toCharArray());
+		}
+
+		final DkimCheckResult dkimCheckResult = DkimCheck.execute(domain, DkimCheck.splitSelectors(selectors), privateKey, privateKeyFile);
+		writeOutput(dkimCheckResult.text(), outputFile);
+		return dkimCheckResult.successful() ? 0 : 1;
+	}
+
+	private static void writeOutput(final String text, final String outputFile) throws Exception {
 		if (StringUtilities.isNotBlank(outputFile)) {
 			Files.writeString(Path.of(outputFile), text, StandardCharsets.UTF_8);
 		} else {
 			System.out.print(text);
 		}
-		return dnsInformation.isHostFound() ? 0 : 1;
 	}
 
 	private static void printPresetNames() throws Exception {

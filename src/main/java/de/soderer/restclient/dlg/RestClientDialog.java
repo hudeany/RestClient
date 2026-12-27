@@ -70,6 +70,9 @@ import de.soderer.network.dns.DnsInformationCollector;
 import de.soderer.pac.utilities.ProxyConfiguration;
 import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
 import de.soderer.restclient.RestClient;
+import de.soderer.restclient.dlg.DkimCheckDialog.DkimCheckInput;
+import de.soderer.restclient.helper.DkimCheck;
+import de.soderer.restclient.helper.DkimCheck.DkimCheckResult;
 import de.soderer.restclient.helper.DnsInformationFormatter;
 import de.soderer.restclient.image.ImageManager;
 import de.soderer.restclient.ipversion.IpVersionEnforcement;
@@ -328,7 +331,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 
 		dnsButton = new Button(LangResources.get("dns"), (IconKind) null, ButtonStyle.SECONDARY);
 		dnsButton.setToolTipText(LangResources.get("dnsTooltip"));
-		dnsButton.addActionListener(event -> executeDnsQuery());
+		dnsButton.addActionListener(event -> openDnsMenu());
 
 		final JPanel networkToolsContainer = new JPanel(new GridLayout(1, 2, 8, 0));
 		networkToolsContainer.setOpaque(false);
@@ -1636,6 +1639,66 @@ public class RestClientDialog extends UpdateableGuiApplication {
 	}
 
 	/**
+	 * Opens a small popup menu at {@link #dnsButton} to choose between the DNS information and the DKIM key check.
+	 */
+	private void openDnsMenu() {
+		final JPopupMenu dnsMenu = new JPopupMenu();
+
+		final JMenuItem dnsInformationMenuItem = new JMenuItem(LangResources.get("dnsMenuInformation"));
+		dnsInformationMenuItem.addActionListener(event -> executeDnsQuery());
+		dnsMenu.add(dnsInformationMenuItem);
+
+		final JMenuItem dkimMenuItem = new JMenuItem(LangResources.get("dnsMenuDkim"));
+		dkimMenuItem.addActionListener(event -> executeDkimCheck());
+		dnsMenu.add(dkimMenuItem);
+
+		dnsMenu.show(dnsButton, 0, dnsButton.getHeight());
+	}
+
+	/**
+	 * Asks for domain, selector and private key file, and looks up the DKIM keys. Runs in the background, the
+	 * result is shown in the response part.
+	 */
+	private void executeDkimCheck() {
+		String defaultDomain = null;
+		try {
+			// Emails are usually signed for the domain itself, not for its web server
+			defaultDomain = DnsInformationCollector.getHost(requestPart.getServiceUrl()).replaceFirst("^(?i)www\\.", "");
+		} catch (@SuppressWarnings("unused") final IllegalArgumentException e) {
+			// The domain is entered in the dialog then
+		}
+		final DkimCheckInput input = new DkimCheckDialog(this, LangResources.get("dkimCheck"), defaultDomain).open();
+		if (input == null) {
+			return;
+		}
+
+		dnsButton.setEnabled(false);
+		setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+		showNetworkToolResult(null, null, LangResources.get("dkimRunning", input.domain()));
+
+		new SwingWorker<DkimCheckResult, Void>() {
+			@Override
+			protected DkimCheckResult doInBackground() throws Exception {
+				return DkimCheck.execute(input.domain(), input.selectors(), input.privateKey(), input.privateKeyPath());
+			}
+
+			@Override
+			protected void done() {
+				try {
+					final DkimCheckResult dkimCheckResult = get();
+					showNetworkToolResult(null, dkimCheckResult.durationMillis() + " ms", dkimCheckResult.text());
+				} catch (final Exception e) {
+					final Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+					showNetworkToolResult(null, null, cause.getClass().getSimpleName() + ":\n" + cause.getMessage());
+				} finally {
+					dnsButton.setEnabled(true);
+					setCursor(Cursor.getDefaultCursor());
+				}
+			}
+		}.execute();
+	}
+
+	/**
 	 * Queries all DNS information about the host of the service URL. Runs in the background, the result is
 	 * shown in the response part. The DNS servers are always asked directly, a proxy cannot be used for DNS.
 	 */
@@ -1895,7 +1958,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 	}
 
 	/**
-	 * Shows the text result of a network tool (DNS query, ping, Wake-on-LAN) in the response part, which has no HTTP data then.
+	 * Shows the text result of a network tool (DNS query, DKIM check, ping, Wake-on-LAN) in the response part, which has no HTTP data then.
 	 */
 	private void showNetworkToolResult(final String ipAddress, final String time, final String text) {
 		responsePart.clearResponse();
