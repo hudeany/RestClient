@@ -65,9 +65,12 @@ import de.soderer.network.HttpVersion;
 import de.soderer.network.NetworkUtilities;
 import de.soderer.network.TlsCheckConfiguration;
 import de.soderer.network.TlsCheckConfiguration.TlsCheckConfigurationType;
+import de.soderer.network.dns.DnsInformation;
+import de.soderer.network.dns.DnsInformationCollector;
 import de.soderer.pac.utilities.ProxyConfiguration;
 import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
 import de.soderer.restclient.RestClient;
+import de.soderer.restclient.helper.DnsInformationFormatter;
 import de.soderer.restclient.image.ImageManager;
 import de.soderer.restclient.ipversion.IpVersionEnforcement;
 import de.soderer.restclient.ipversion.IpVersionMode;
@@ -103,7 +106,7 @@ import de.soderer.yaml.data.YamlSequence;
 /**
  * Main window of the RestClient GUI: the request editor ({@link RequestComponent}) on the left and the
  * response view ({@link ResponseComponent}) on the right, plus request presets, export/import as YAML
- * or cURL command, the worker pool load test, ping of the service URL's host and Wake-on-LAN.
+ * or cURL command, the worker pool load test, DNS query and ping of the service URL's host and Wake-on-LAN.
  *
  * @serial exclude
  */
@@ -128,6 +131,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 	private ResponseComponent responsePart;
 
 	private Button exportRequestResponseButton;
+	private Button dnsButton;
 	private Button pingButton;
 	private Button wakeOnLanButton;
 
@@ -314,13 +318,17 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		importRequestResponseButton.addActionListener(event -> importRequestResponse());
 		exportImportContainer.add(importRequestResponseButton);
 
-		// Second row: "Multiple request" takes the free width, ping and Wake-on-LAN sit at the right edge,
-		// in the same columns as export and import
+		// Second row: "Multiple request" takes the free width, DNS, ping and Wake-on-LAN sit at the right edge,
+		// ping and Wake-on-LAN in the same columns as export and import
 		final JPanel multipleRequestRow = new JPanel(new BorderLayout(8, 0));
 		multipleRequestRow.setOpaque(false);
 		final Button multipleRequestButton = new Button(LangResources.get("multipleRequest"), IconKind.FAST_FORWARD, ButtonStyle.SECONDARY);
 		multipleRequestButton.addActionListener(event -> executeMultipleRequest());
 		multipleRequestRow.add(multipleRequestButton, BorderLayout.CENTER);
+
+		dnsButton = new Button(LangResources.get("dns"), (IconKind) null, ButtonStyle.SECONDARY);
+		dnsButton.setToolTipText(LangResources.get("dnsTooltip"));
+		dnsButton.addActionListener(event -> executeDnsQuery());
 
 		final JPanel networkToolsContainer = new JPanel(new GridLayout(1, 2, 8, 0));
 		networkToolsContainer.setOpaque(false);
@@ -333,9 +341,15 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		wakeOnLanButton.setToolTipText(LangResources.get("wakeOnLanTooltip"));
 		wakeOnLanButton.addActionListener(event -> executeWakeOnLan());
 		networkToolsContainer.add(wakeOnLanButton);
-		multipleRequestRow.add(networkToolsContainer, BorderLayout.EAST);
 
-		// Same width for all four buttons at the right edge, so they form two aligned columns
+		// The DNS button keeps its small natural width, so the window can still be made nearly as narrow as without it
+		final JPanel networkToolsRow = new JPanel(new BorderLayout(8, 0));
+		networkToolsRow.setOpaque(false);
+		networkToolsRow.add(dnsButton, BorderLayout.WEST);
+		networkToolsRow.add(networkToolsContainer, BorderLayout.CENTER);
+		multipleRequestRow.add(networkToolsRow, BorderLayout.EAST);
+
+		// Same width for the four buttons at the right edge, so they form two aligned columns
 		final int rightButtonWidth = Math.max(ACTION_BUTTON_HEIGHT, Math.max(
 				Math.max(exportRequestResponseButton.getPreferredSize().width, importRequestResponseButton.getPreferredSize().width),
 				Math.max(pingButton.getPreferredSize().width, wakeOnLanButton.getPreferredSize().width)));
@@ -343,8 +357,9 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		exportRequestResponseButton.setPreferredSize(new Dimension(rightButtonWidth, ACTION_BUTTON_HEIGHT));
 		importRequestResponseButton.setPreferredSize(new Dimension(rightButtonWidth, ACTION_BUTTON_HEIGHT));
 		sendRequestRow.add(exportImportContainer, BorderLayout.EAST);
-		// Ping and Wake-on-LAN have the same height as "Multiple request"
+		// DNS, ping and Wake-on-LAN have the same height as "Multiple request"
 		final int networkToolsHeight = multipleRequestButton.getPreferredSize().height;
+		dnsButton.setPreferredSize(new Dimension(dnsButton.getPreferredSize().width, networkToolsHeight));
 		pingButton.setPreferredSize(new Dimension(rightButtonWidth, networkToolsHeight));
 		wakeOnLanButton.setPreferredSize(new Dimension(rightButtonWidth, networkToolsHeight));
 
@@ -1621,6 +1636,47 @@ public class RestClientDialog extends UpdateableGuiApplication {
 	}
 
 	/**
+	 * Queries all DNS information about the host of the service URL. Runs in the background, the result is
+	 * shown in the response part. The DNS servers are always asked directly, a proxy cannot be used for DNS.
+	 */
+	private void executeDnsQuery() {
+		final String serviceUrl = requestPart.getServiceUrl();
+		if (StringUtilities.isBlank(serviceUrl)) {
+			showErrorMessage(LangResources.get("dns"), LangResources.get("dnsNoHost"));
+			return;
+		}
+
+		dnsButton.setEnabled(false);
+		setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+		showNetworkToolResult(null, null, LangResources.get("dnsRunning"));
+
+		new SwingWorker<DnsInformation, Void>() {
+			@Override
+			protected DnsInformation doInBackground() throws Exception {
+				return new DnsInformationCollector().collect(serviceUrl);
+			}
+
+			@Override
+			protected void done() {
+				try {
+					final DnsInformation dnsInformation = get();
+					showNetworkToolResult(dnsInformation.getFirstIpAddress(), dnsInformation.durationMillis() + " ms", DnsInformationFormatter.format(dnsInformation));
+				} catch (final Exception e) {
+					final Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+					if (cause instanceof IllegalArgumentException) {
+						showNetworkToolResult(null, null, LangResources.get("dnsNoHost"));
+					} else {
+						showNetworkToolResult(null, null, cause.getClass().getSimpleName() + ":\n" + cause.getMessage());
+					}
+				} finally {
+					dnsButton.setEnabled(true);
+					setCursor(Cursor.getDefaultCursor());
+				}
+			}
+		}.execute();
+	}
+
+	/**
 	 * Result of {@link #executePing()} for the response part.
 	 */
 	private record PingSummary(String ipAddress, String time, String text) {
@@ -1839,7 +1895,7 @@ public class RestClientDialog extends UpdateableGuiApplication {
 	}
 
 	/**
-	 * Shows the text result of a network tool (ping, Wake-on-LAN) in the response part, which has no HTTP data then.
+	 * Shows the text result of a network tool (DNS query, ping, Wake-on-LAN) in the response part, which has no HTTP data then.
 	 */
 	private void showNetworkToolResult(final String ipAddress, final String time, final String text) {
 		responsePart.clearResponse();

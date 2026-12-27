@@ -5,6 +5,7 @@ Usage:
 	java -jar RestClient.jar --preset <name> [options...]
 	java -jar RestClient.jar --request-file <path> [options...]
 	java -jar RestClient.jar --list-presets
+	java -jar RestClient.jar --dns <url|host> [--output <path>]
 
 Global standalone parameters (only valid on their own, not combined with any request parameters;
 "update" may only be followed by its optional username and password)
@@ -70,6 +71,10 @@ Request parameters
 	                                  does not need to be imported into the GUI first. Cannot be combined
 	                                  with --preset.
 	--list-presets                   Prints the names of all saved request presets and exits
+	--dns <url|host>                 Queries all DNS information about the host of a URL, a host name or an IP address
+	                                  instead of sending a request: records of the host and its zone, mail policies
+	                                  and reverse lookup. Can only be combined with --output. The exit code is 1 if
+	                                  the host does not exist or no DNS server answers.
 	--output <path>                  Writes the (rendered) response body to a file instead of printing it to stdout
 	-v, --verbose                    Also prints the HTTP status code and response headers to stderr
 	--fail                           Exit with a non-zero exit code if the response HTTP status code is 400 or higher

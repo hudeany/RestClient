@@ -38,9 +38,12 @@ import de.soderer.network.HttpUtilities;
 import de.soderer.network.HttpVersion;
 import de.soderer.network.TlsCheckConfiguration;
 import de.soderer.network.TlsCheckConfiguration.TlsCheckConfigurationType;
+import de.soderer.network.dns.DnsInformation;
+import de.soderer.network.dns.DnsInformationCollector;
 import de.soderer.pac.utilities.ProxyConfiguration;
 import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
 import de.soderer.restclient.dlg.RestClientDialog;
+import de.soderer.restclient.helper.DnsInformationFormatter;
 import de.soderer.restclient.helper.IdpHelper;
 import de.soderer.restclient.helper.ResponseDataPathEvaluator;
 import de.soderer.restclient.ipversion.IpVersionEnforcement;
@@ -295,6 +298,7 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 			String cliPresetName = null;
 			String cliRequestFile = null;
 			boolean cliListPresets = false;
+			String cliDnsUrl = null;
 			String cliOutputFile = null;
 			String cliBasicAuth = null;
 			String cliBearerToken = null;
@@ -406,6 +410,9 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 					case "--list-presets":
 						cliListPresets = true;
 						break;
+					case "--dns":
+						cliDnsUrl = requireValue(arguments, i++, argument);
+						break;
 					case "--output":
 						cliOutputFile = requireValue(arguments, i++, argument);
 						break;
@@ -456,6 +463,10 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 				if (cliListPresets) {
 					printPresetNames();
 					return 0;
+				}
+
+				if (cliDnsUrl != null) {
+					return printDnsInformation(cliDnsUrl, cliOutputFile);
 				}
 
 				// Values start out as request defaults, then get overwritten by a loaded preset (if any),
@@ -890,6 +901,30 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 		}
 		throw new ParameterException("http-version", "Unsupported HTTP version '" + httpVersion + "' (supported: "
 				+ HttpVersion.HTTP_1_1.getProtocolName() + ", " + HttpVersion.HTTP_2.getProtocolName() + ")");
+	}
+
+	/**
+	 * Queries all DNS information about the host of a URL and prints it or writes it to a file.
+	 *
+	 * @param urlOrHost URL, host name or IP address
+	 * @param outputFile path of the output file, blank to print to stdout
+	 * @return exit code: 0 if the host was found, 1 if it does not exist or no DNS server answered
+	 */
+	private static int printDnsInformation(final String urlOrHost, final String outputFile) throws Exception {
+		final DnsInformation dnsInformation;
+		try {
+			dnsInformation = new DnsInformationCollector().collect(urlOrHost);
+		} catch (@SuppressWarnings("unused") final IllegalArgumentException e) {
+			throw new ParameterException("dns", "No valid URL, host name or IP address: '" + urlOrHost + "'");
+		}
+
+		final String text = DnsInformationFormatter.format(dnsInformation);
+		if (StringUtilities.isNotBlank(outputFile)) {
+			Files.writeString(Path.of(outputFile), text, StandardCharsets.UTF_8);
+		} else {
+			System.out.print(text);
+		}
+		return dnsInformation.isHostFound() ? 0 : 1;
 	}
 
 	private static void printPresetNames() throws Exception {
