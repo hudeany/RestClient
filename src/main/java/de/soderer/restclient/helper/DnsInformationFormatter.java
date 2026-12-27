@@ -7,6 +7,7 @@ import java.util.Map.Entry;
 import de.soderer.network.dns.DnsClient;
 import de.soderer.network.dns.DnsInformation;
 import de.soderer.network.dns.DnsInformation.Section;
+import de.soderer.network.dns.DnsInformation.SectionType;
 import de.soderer.network.dns.DnsRecord;
 import de.soderer.utilities.LangResources;
 
@@ -25,9 +26,10 @@ public final class DnsInformationFormatter {
 	 * Formats DNS information in the current language.
 	 *
 	 * @param information the information to format
+	 * @param dkimText section with the DKIM keys, which is inserted after the mail policies, or null
 	 * @return multiline text, the records are listed like in a zone file: name, TTL in seconds, type, value
 	 */
-	public static String format(final DnsInformation information) {
+	public static String format(final DnsInformation information, final String dkimText) {
 		final StringBuilder text = new StringBuilder();
 		text.append(LangResources.get("dnsInformationFor", information.host())).append("\n");
 		if (!information.queriedName().equalsIgnoreCase(information.host())) {
@@ -47,6 +49,9 @@ public final class DnsInformationFormatter {
 
 		for (final Section section : information.sections()) {
 			appendSection(text, section);
+			if (section.type() == SectionType.MAIL_POLICIES && dkimText != null) {
+				text.append(dkimText);
+			}
 		}
 		return text.toString();
 	}

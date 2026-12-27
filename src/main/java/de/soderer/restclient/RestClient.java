@@ -40,14 +40,14 @@ import de.soderer.network.HttpVersion;
 import de.soderer.network.TlsCheckConfiguration;
 import de.soderer.network.TlsCheckConfiguration.TlsCheckConfigurationType;
 import de.soderer.network.dkim.DkimPrivateKeyReader;
-import de.soderer.network.dns.DnsInformation;
 import de.soderer.network.dns.DnsInformationCollector;
 import de.soderer.pac.utilities.ProxyConfiguration;
 import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
 import de.soderer.restclient.dlg.RestClientDialog;
 import de.soderer.restclient.helper.DkimCheck;
 import de.soderer.restclient.helper.DkimCheck.DkimCheckResult;
-import de.soderer.restclient.helper.DnsInformationFormatter;
+import de.soderer.restclient.helper.DnsQuery;
+import de.soderer.restclient.helper.DnsQuery.DnsQueryResult;
 import de.soderer.restclient.helper.IdpHelper;
 import de.soderer.restclient.helper.ResponseDataPathEvaluator;
 import de.soderer.restclient.ipversion.IpVersionEnforcement;
@@ -937,15 +937,15 @@ public class RestClient extends UpdateableConsoleApplication implements WorkerPa
 	 * @return exit code: 0 if the host was found, 1 if it does not exist or no DNS server answered
 	 */
 	private static int printDnsInformation(final String urlOrHost, final String outputFile) throws Exception {
-		final DnsInformation dnsInformation;
+		final DnsQueryResult dnsQueryResult;
 		try {
-			dnsInformation = new DnsInformationCollector().collect(urlOrHost);
+			dnsQueryResult = DnsQuery.execute(urlOrHost);
 		} catch (@SuppressWarnings("unused") final IllegalArgumentException e) {
 			throw new ParameterException("dns", "No valid URL, host name or IP address: '" + urlOrHost + "'");
 		}
 
-		writeOutput(DnsInformationFormatter.format(dnsInformation), outputFile);
-		return dnsInformation.isHostFound() ? 0 : 1;
+		writeOutput(dnsQueryResult.text(), outputFile);
+		return dnsQueryResult.hostFound() ? 0 : 1;
 	}
 
 	/**

@@ -100,6 +100,34 @@ public final class DkimCheck {
 		return new DkimCheckResult(text.toString(), successful, searchResult.durationMillis());
 	}
 
+	/**
+	 * Searches the DKIM keys with usual selectors and creates a section for the DNS information of a domain. This
+	 * takes up to some seconds, so it should not be called in the GUI thread.
+	 *
+	 * @param domain the signing domain
+	 * @return multiline text in the current language, contains an error message if no DNS server answered
+	 * @throws InterruptedException if the current thread is interrupted
+	 */
+	public static String createOverview(final String domain) throws InterruptedException {
+		final StringBuilder text = new StringBuilder();
+		text.append("\n=== ").append(LangResources.get("dkimKeysOf", domain)).append(" ===\n");
+		try {
+			final DkimSearchResult searchResult = new DkimKeyClient().findKeys(domain, List.of());
+			text.append(LangResources.get("dkimCommonSelectorsSearched", searchResult.searchedSelectors().size())).append("\n");
+			if (searchResult.keys().isEmpty()) {
+				text.append(LangResources.get(searchResult.noKeysExist() ? "dnsDkimNoKeysExist" : "dnsDkimNoKeyFound")).append("\n");
+			}
+			appendSearchNotes(text, searchResult, true);
+			for (final DkimKey key : searchResult.keys()) {
+				text.append("\n").append(LangResources.get("dkimSelector", key.getSelector())).append(":\n");
+				appendKeyDetails(text, key, null);
+			}
+		} catch (final IOException e) {
+			text.append(LangResources.get("dnsNotAvailable", e.getMessage())).append("\n");
+		}
+		return text.toString();
+	}
+
 	private static void appendSummary(final StringBuilder text, final DkimSearchResult searchResult, final boolean isCommonSelectorSearch, final PrivateKey privateKey, final List<String> matchingSelectors) {
 		if (searchResult.keys().isEmpty()) {
 			text.append(LangResources.get(searchResult.noKeysExist() ? "dkimNoKeysExist" : "dkimNoKeyFound")).append("\n");
@@ -111,6 +139,10 @@ public final class DkimCheck {
 			text.append(LangResources.get("dkimPrivateKeyMatches", String.join(", ", matchingSelectors))).append("\n");
 		}
 
+		appendSearchNotes(text, searchResult, isCommonSelectorSearch);
+	}
+
+	private static void appendSearchNotes(final StringBuilder text, final DkimSearchResult searchResult, final boolean isCommonSelectorSearch) {
 		if (searchResult.wildcardRecordText() != null) {
 			text.append(LangResources.get("dkimWildcard", toPrintable(searchResult.wildcardRecordText()))).append("\n");
 		}
@@ -133,6 +165,10 @@ public final class DkimCheck {
 	 */
 	private static boolean appendKey(final StringBuilder text, final DkimKey key, final PrivateKey privateKey) {
 		text.append("\n=== ").append(LangResources.get("dkimSelector", key.getSelector())).append(" ===\n");
+		return appendKeyDetails(text, key, privateKey);
+	}
+
+	private static boolean appendKeyDetails(final StringBuilder text, final DkimKey key, final PrivateKey privateKey) {
 		text.append(key.getRecordName()).append("\n");
 		if (key.getAliasTarget() != null) {
 			text.append(LangResources.get("dkimAlias", key.getAliasTarget())).append("\n");

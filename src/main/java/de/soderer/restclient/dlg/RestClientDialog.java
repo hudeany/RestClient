@@ -65,7 +65,6 @@ import de.soderer.network.HttpVersion;
 import de.soderer.network.NetworkUtilities;
 import de.soderer.network.TlsCheckConfiguration;
 import de.soderer.network.TlsCheckConfiguration.TlsCheckConfigurationType;
-import de.soderer.network.dns.DnsInformation;
 import de.soderer.network.dns.DnsInformationCollector;
 import de.soderer.pac.utilities.ProxyConfiguration;
 import de.soderer.pac.utilities.ProxyConfiguration.ProxyConfigurationType;
@@ -73,7 +72,8 @@ import de.soderer.restclient.RestClient;
 import de.soderer.restclient.dlg.DkimCheckDialog.DkimCheckInput;
 import de.soderer.restclient.helper.DkimCheck;
 import de.soderer.restclient.helper.DkimCheck.DkimCheckResult;
-import de.soderer.restclient.helper.DnsInformationFormatter;
+import de.soderer.restclient.helper.DnsQuery;
+import de.soderer.restclient.helper.DnsQuery.DnsQueryResult;
 import de.soderer.restclient.image.ImageManager;
 import de.soderer.restclient.ipversion.IpVersionEnforcement;
 import de.soderer.restclient.ipversion.IpVersionMode;
@@ -1713,17 +1713,17 @@ public class RestClientDialog extends UpdateableGuiApplication {
 		setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
 		showNetworkToolResult(null, null, LangResources.get("dnsRunning"));
 
-		new SwingWorker<DnsInformation, Void>() {
+		new SwingWorker<DnsQueryResult, Void>() {
 			@Override
-			protected DnsInformation doInBackground() throws Exception {
-				return new DnsInformationCollector().collect(serviceUrl);
+			protected DnsQueryResult doInBackground() throws Exception {
+				return DnsQuery.execute(serviceUrl);
 			}
 
 			@Override
 			protected void done() {
 				try {
-					final DnsInformation dnsInformation = get();
-					showNetworkToolResult(dnsInformation.getFirstIpAddress(), dnsInformation.durationMillis() + " ms", DnsInformationFormatter.format(dnsInformation));
+					final DnsQueryResult dnsQueryResult = get();
+					showNetworkToolResult(dnsQueryResult.ipAddress(), dnsQueryResult.durationMillis() + " ms", dnsQueryResult.text());
 				} catch (final Exception e) {
 					final Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
 					if (cause instanceof IllegalArgumentException) {
