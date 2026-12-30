@@ -55,7 +55,7 @@ The main window shows the request on the left and the response on the right.
 - **Response**: status code, response time, IP address, headers and the rendered body. Edit the data path to narrow down the shown content.
 - **Presets**: save the current request under a name and load it again later.
 - **Export / Import**: write the request and response to a YAML file, or the request as cURL command, and import both formats again.
-- **DNS**: query all DNS information about the host of the service URL, its domain, mail policies, DKIM keys with usual selectors and the names of its IP addresses, or check the DKIM keys of a domain.
+- **DNS**: query all DNS information about the host of the service URL, its domain, mail policies, DKIM keys with usual selectors and the names of its IP addresses, or check the DKIM keys of a domain. The DNS resolver behind the configured DNS server (e.g. a router) is shown as well, which is determined by an additional query to Akamai or Google. The queried host is not transmitted to them by this.
 - **TLS**: show the TLS connection, the certificates with their validity and the TLS versions accepted by the server of the service URL. The certificates can be saved as PEM files.
 - **Multiple request tests**: start parallel workers to repeat the request, e.g. as a simple load test, and save the results.
 

@@ -9,6 +9,7 @@ import de.soderer.network.dns.DnsInformation;
 import de.soderer.network.dns.DnsInformation.Section;
 import de.soderer.network.dns.DnsInformation.SectionType;
 import de.soderer.network.dns.DnsRecord;
+import de.soderer.network.dns.DnsResolver;
 import de.soderer.utilities.LangResources;
 
 /**
@@ -37,6 +38,15 @@ public final class DnsInformationFormatter {
 		}
 		final List<String> dnsServers = information.dnsServers().stream().map(DnsClient::formatServer).toList();
 		text.append(LangResources.get("dnsServers", String.join(", ", dnsServers))).append("\n");
+		if (information.answeringDnsServer() != null && dnsServers.size() > 1) {
+			text.append(LangResources.get("dnsAnsweringServer", DnsClient.formatServer(information.answeringDnsServer()))).append("\n");
+		}
+		if (information.finalResolver() != null) {
+			final DnsResolver finalResolver = information.finalResolver();
+			text.append(LangResources.get("dnsFinalResolver", finalResolver.ipAddress() + (finalResolver.hostName() == null ? "" : " (" + finalResolver.hostName() + ")"))).append("\n");
+		} else if (information.errorMessage() == null) {
+			text.append(LangResources.get("dnsFinalResolver", LangResources.get("dnsFinalResolverUnknown"))).append("\n");
+		}
 		if (!information.systemAddresses().isEmpty()) {
 			text.append(LangResources.get("dnsSystemAddresses", String.join(", ", information.systemAddresses()))).append("\n");
 		}

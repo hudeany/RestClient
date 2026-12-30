@@ -75,8 +75,10 @@ Request parameters
 	--list-presets                   Prints the names of all saved request presets and exits
 	--dns <url|host>                 Queries all DNS information about the host of a URL, a host name or an IP address
 	                                  instead of sending a request: records of the host and its zone, mail policies,
-	                                  DKIM keys with usual selectors and reverse lookup. Can only be combined with --output. The exit code is 1 if
-	                                  the host does not exist or no DNS server answers.
+	                                  DKIM keys with usual selectors and reverse lookup. Also shows the DNS resolver
+	                                  behind the configured DNS server, determined by a query to Akamai or Google.
+	                                  Can only be combined with --output. The exit code is 1 if the host does not
+	                                  exist or no DNS server answers.
 	--tls <url|host>                 Shows the TLS connection, the certificates and the accepted TLS versions of a server
 	                                  instead of sending a request (default port 443), also if the certificate is not
 	                                  valid. Can only be combined with --proxy, --output and the --tls-check

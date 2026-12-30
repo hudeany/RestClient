@@ -38,7 +38,7 @@ public final class DnsQuery {
 	 */
 	public static DnsQueryResult execute(final String urlOrHost) throws IOException, InterruptedException {
 		final long start = System.nanoTime();
-		final DnsInformation dnsInformation = new DnsInformationCollector().collect(urlOrHost);
+		final DnsInformation dnsInformation = new DnsInformationCollector().withFinalResolverDetection(true).collect(urlOrHost);
 
 		String dkimText = null;
 		if (dnsInformation.errorMessage() == null) {
